@@ -33,7 +33,6 @@
   <a class="btn" target="_blank" href="https://flowith.io/community/ink-then-mountains-570-painted-peaks-coded-in-bl?utm_source=github&amp;utm_medium=readme&amp;utm_campaign=openshanshui&amp;utm_content=web-demo">Remix on Flowith ↗</a>
 </div>
 <div id="start"><button id="go">▶ Play with sound</button><p id="load">Loading 570 painted peaks…</p></div>
-<audio id="score" src="../../music/score.wav" preload="auto"></audio>
 
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
 <script type="module">
@@ -41,6 +40,7 @@
 // The film itself is path-traced in Blender Cycles and composited in Python; this page keeps its world, its camera and its
 // four styles spreading through 3D space, and leaves out the bursts, the cloud billows, the pine and the seal.
 // Blender is Z up, three.js is Y up: (x, y, z) in Blender is (x, z, -y) here.
+import { installXR, fly } from './pico.mjs';
 import * as THREE from 'three';
 const ROOT = '../../';
 const L = await (await fetch(ROOT + 'layout/ink-then-mountains.json')).json();
@@ -87,12 +87,12 @@ const VERT = `varying vec2 vUv; varying vec3 vW; void main() { vUv = uv; vec4 w 
 
 // ---- the sky: silk by day, the painted night sky as the night comes down
 const nightSky = tex('nb3/nightsky2.png');
-const skyMat = new THREE.ShaderMaterial({ uniforms: { ...U, night: { value: 0 }, nsky: { value: nightSky }, res: { value: new THREE.Vector2(1, 1) } }, depthWrite: false, depthTest: false, side: THREE.BackSide,
+const skyMat = new THREE.ShaderMaterial({ uniforms: { ...U, immersive: { value: false }, night: { value: 0 }, nsky: { value: nightSky }, res: { value: new THREE.Vector2(1, 1) } }, depthWrite: false, depthTest: false, side: THREE.BackSide,
   vertexShader: `varying vec3 vD; void main() { vD = position; gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.)).xyww; }`,
-  fragmentShader: NOISE + `uniform float night; uniform sampler2D nsky; uniform vec2 res; varying vec3 vD;
+  fragmentShader: NOISE + `uniform bool immersive; uniform float night; uniform sampler2D nsky; uniform vec2 res; varying vec3 vD;
     void main() { vec3 d = normalize(vD); float g = smoothstep(0., .35, d.y); vec3 s = vec3(sky[0], sky[1], sky[2]);
       vec3 c = mix(chain(hor, s), chain(top, s), g);
-      vec3 n = texture2D(nsky, gl_FragCoord.xy / res).rgb; c = mix(c, n, night);
+      vec3 n = texture2D(nsky, immersive ? vec2(atan(d.x,-d.z)/6.2831853+.5, asin(d.y)/3.1415926+.5) : gl_FragCoord.xy / res).rgb; c = mix(c, n, night);
       gl_FragColor = vec4(c, 1.);
       #include <colorspace_fragment>
     }` });
@@ -174,15 +174,15 @@ function filmCamera(t) {
 function setLens(mm) { camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(L.sensor_width_mm / 2 / mm / camera.aspect)); camera.updateProjectionMatrix(); }
 
 // ---- film mode follows the score; free mode is yours
-const $ = id => document.getElementById(id), audio = $('score'), END = (L.camera.length - 1) / L.fps;
+const $ = id => document.getElementById(id), END = (L.camera.length - 1) / L.fps;
 let t = 0, playing = false, free = false, last = performance.now(), yaw = 0, pitch = 0, keys = {};
-function play(on) { playing = on; $('play').textContent = on ? 'Pause' : 'Play'; if (!free) { if (on) { audio.currentTime = t; audio.play().catch(() => {}); } else audio.pause(); } }
+function play(on) { playing = on; $('play').textContent = on ? 'Pause' : 'Play'; }
 $('play').onclick = () => { if (t >= END) t = 0; play(!playing); };
-$('seek').oninput = e => { t = +e.target.value; if (!free) audio.currentTime = t; };
+$('seek').oninput = e => { t = +e.target.value; };
 $('go').onclick = () => { $('start').remove(); play(true); };
 function setFree(on) {
   free = on; $('fly').textContent = on ? 'Back to the film' : 'Fly freely (F)'; $('help').style.display = on ? 'block' : 'none';
-  if (on) { audio.pause(); const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ'); yaw = e.y; pitch = e.x; play(false); setLens(24); }
+  if (on) { const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ'); yaw = e.y; pitch = e.x; play(false); setLens(24); }
   else { document.exitPointerLock?.(); play(true); }
 }
 $('fly').onclick = () => setFree(!free);
@@ -203,14 +203,27 @@ function resize() {                                                             
 addEventListener('resize', resize); resize();
 
 const fwd = new THREE.Vector3(), right = new THREE.Vector3();
+const vr = installXR(THREE, renderer, scene, camera, {
+  title: '墨落成山|Ink, Then Mountains', sides: 4, colors: ['#233330', '#b5cdc0', '#fcf5de'],
+    icon: 'M-38 32 V-32 H38 V32 Z M-30 19 L-16 -8 L-6 4 L10 -22 L30 19 M-10 20 Q-3 10 8 17 T29 19',
+  hint: '右捏随视线飞行 · 左捏切换漫游 · 摇杆移动|Pinch R to fly · L toggle flight · Stick to move',
+  enter() { $('start')?.remove(); skyMat.uniforms.immersive.value = true; if (t === 0) t = 8; filmCamera(t); setFree(true); },
+  leave() { skyMat.uniforms.immersive.value = false; },
+  actions: [['切换漫游|Flight', () => setFree(!free)], ['播放暂停|Play / pause', () => { if (t >= END) t = 0; if (free) setFree(false); else play(!playing); }], ['下一景|Next', () => { t = (t + 5) % END; filmCamera(t); setFree(true); }]],
+});
 renderer.setAnimationLoop(now => {
+  if (vr.active) {
+    if (!vr.begin(now)) return;
+    if (vr.pressed) setFree(!free);
+  }
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   if (!free) {
-    if (playing) { t = audio.paused ? t + dt : audio.currentTime; if (t >= END) { t = END; play(false); } }
+    if (playing) { t += dt; if (t >= END) { t = END; play(false); } }
     filmCamera(t);
   } else {
     if (playing) { t = Math.min(END, t + dt); if (t >= END) play(false); }
     camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+    if (vr.active) fly(camera, vr, vr.grip ? 900 : 200);
     const sp = (keys.ShiftLeft || keys.ShiftRight ? 2400 : 600) * dt;
     camera.getWorldDirection(fwd); right.crossVectors(fwd, camera.up).normalize();
     if (keys.KeyW) camera.position.addScaledVector(fwd, sp); if (keys.KeyS) camera.position.addScaledVector(fwd, -sp);
@@ -223,7 +236,7 @@ renderer.setAnimationLoop(now => {
   for (const c of cards) c.mesh.rotation.y = Math.atan2(camera.position.x - c.mesh.position.x, camera.position.z - c.mesh.position.z);
   moon.rotation.y = halo.rotation.y = Math.atan2(camera.position.x - moon.position.x, camera.position.z - moon.position.z);
   sea.position.x = camera.position.x; sea.position.z = camera.position.z;
-  renderer.render(scene, camera);
+  if (vr.active) vr.draw(); else renderer.render(scene, camera);
 });
 THREE.DefaultLoadingManager.onLoad = () => { const l = $('load'); if (l) l.textContent = 'Ink, Then Mountains · 26 s · drag the timeline or fly freely'; };
 window.oss = { THREE, scene, camera, layout: L, cards, get t() { return t; }, set t(v) { t = v; } };   // for the console: oss.t = 19.5
