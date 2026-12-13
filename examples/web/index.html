@@ -32,7 +32,7 @@
   <button id="fly">Fly freely (F)</button>
   <a class="btn" target="_blank" href="https://flowith.io/community/ink-then-mountains-570-painted-peaks-coded-in-bl?utm_source=github&amp;utm_medium=readme&amp;utm_campaign=openshanshui&amp;utm_content=web-demo">Remix on Flowith ↗</a>
 </div>
-<div id="start"><button id="go">▶ Play with sound</button><p id="load">Loading 570 painted peaks…</p></div>
+<div id="start"><button id="go">▶ Play</button><p id="load">Loading 570 painted peaks…</p></div>
 
 <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
 <script type="module">
@@ -173,7 +173,7 @@ function filmCamera(t) {
 }
 function setLens(mm) { camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(L.sensor_width_mm / 2 / mm / camera.aspect)); camera.updateProjectionMatrix(); }
 
-// ---- film mode follows the score; free mode is yours
+// ---- film playback and free flight
 const $ = id => document.getElementById(id), END = (L.camera.length - 1) / L.fps;
 let t = 0, playing = false, free = false, last = performance.now(), yaw = 0, pitch = 0, keys = {};
 function play(on) { playing = on; $('play').textContent = on ? 'Pause' : 'Play'; }
